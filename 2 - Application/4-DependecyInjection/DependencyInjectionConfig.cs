@@ -2,6 +2,7 @@
   using _2___Application._1_Services;
   using _2___Application._1_Services.AccountingPanel.V2;
 using _2___Application._1_Services.DRE.V2;
+using _2___Application._1_Services.Integrations;
 using _2___Application._1_Services.BreakEven.V2;
 using _2___Application._1_Services.ReclassifiedBalanceSheet.V2;
 using _2___Application._1_Services.AccountPlans;
@@ -93,6 +94,10 @@ namespace _2___Application._4__DependencyInjectionConfig
             services.AddScoped<BaseService>();
             services.AddScoped<EmailService>();
             services.AddScoped<CompanyService>();
+            services.Configure<ConsultarIntegrationOptions>(
+                configuration.GetSection(ConsultarIntegrationOptions.SectionName));
+            services.AddScoped<ConsultarIntegrationService>();
+            services.AddScoped<CompanyConsultarIntegrationRepository>();
             services.AddScoped<PermissionService>();
             services.AddScoped<InvitationService>();
             services.AddScoped<GroupService>();

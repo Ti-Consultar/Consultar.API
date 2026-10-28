@@ -1,4 +1,4 @@
-﻿using _3_Domain._1_Entities;
+using _3_Domain._1_Entities;
 using _4_InfraData._6_Dto_sSQL;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +11,7 @@ namespace _4_InfraData._1_Context
 
         public DbSet<UserModel> Users { get; set; }
         public DbSet<CompanyModel> Companies { get; set; }
+        public DbSet<CompanyConsultarIntegration> CompanyConsultarIntegration { get; set; }
         public DbSet<SubCompanyModel> SubCompanies { get; set; }
         public DbSet<CompanyUserModel> CompanyUsers { get; set; }
         public DbSet<PermissionModel> Permissions { get; set; }
@@ -47,6 +48,15 @@ namespace _4_InfraData._1_Context
     base.OnModelCreating(modelBuilder);
 
     modelBuilder.Entity<GroupCompanyDeletedDto>().HasNoKey(); // ← ESSENCIAL!
+            modelBuilder.Entity<CompanyConsultarIntegration>(entity =>
+            {
+                entity.ToTable("CompanyConsultarIntegration", "dbo");
+                entity.HasKey(x => x.CompanyId);
+                entity.Property(x => x.CompanyId).ValueGeneratedNever();
+                entity.Property(x => x.SchemaName).HasMaxLength(128);
+                entity.HasOne(x => x.Company).WithMany()
+                    .HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.NoAction);
+            });
             modelBuilder.Entity<AccountPlanAccount>(entity =>
             {
                 entity.ToTable("AccountPlanAccount", "dbo");
