@@ -9,6 +9,15 @@ namespace _2___Application._1_Services.Integrations.Vp6;
 
 public static class Vp6Registration
 {
+    // Only the MRP host uses plan integration settings; Auth also uses the shared application DI.
+    public static IServiceCollection AddAccountPlanVp6Integration(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddVp6(configuration);
+        services.AddScoped<_4_InfraData._1_Repositories.AccountPlanVp6IntegrationRepository>();
+        services.AddScoped<AccountPlanVp6IntegrationService>();
+        return services;
+    }
+
     public static IServiceCollection AddVp6(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<Vp6Options>(configuration.GetSection("Vp6"));

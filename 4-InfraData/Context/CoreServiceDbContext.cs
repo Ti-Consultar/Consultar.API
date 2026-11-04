@@ -1,4 +1,4 @@
-﻿using _3_Domain._1_Entities;
+using _3_Domain._1_Entities;
 using _4_InfraData._6_Dto_sSQL;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +11,7 @@ namespace _4_InfraData._1_Context
 
         public DbSet<UserModel> Users { get; set; }
         public DbSet<CompanyModel> Companies { get; set; }
+        public DbSet<AccountPlanVp6Integration> AccountPlanVp6Integrations { get; set; }
         public DbSet<SubCompanyModel> SubCompanies { get; set; }
         public DbSet<CompanyUserModel> CompanyUsers { get; set; }
         public DbSet<PermissionModel> Permissions { get; set; }
@@ -45,6 +46,21 @@ namespace _4_InfraData._1_Context
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);
+    modelBuilder.Entity<AccountPlanVp6Integration>(entity =>
+    {
+        entity.ToTable("AccountPlanVp6Integration", "dbo", table =>
+            table.HasCheckConstraint("CK_AccountPlanVp6Integration_SchemaName", "LEN([SchemaName]) > 0"));
+        entity.HasKey(x => x.AccountPlanId);
+        entity.Property(x => x.AccountPlanId).ValueGeneratedNever();
+        entity.Property(x => x.SchemaName).IsRequired();
+        entity.Property(x => x.BranchId).HasColumnType("bigint").IsRequired(false);
+        entity.Property(x => x.CreatedAt).HasPrecision(7);
+        entity.Property(x => x.UpdatedAt).HasPrecision(7);
+        entity.HasOne<AccountPlansModel>().WithOne().HasForeignKey<AccountPlanVp6Integration>(x => x.AccountPlanId)
+            .OnDelete(DeleteBehavior.NoAction);
+        entity.HasOne<UserModel>().WithMany().HasForeignKey(x => x.UpdatedByUserId)
+            .OnDelete(DeleteBehavior.NoAction);
+    });
 
     modelBuilder.Entity<GroupCompanyDeletedDto>().HasNoKey(); // ← ESSENCIAL!
             modelBuilder.Entity<AccountPlanAccount>(entity =>

@@ -15,6 +15,43 @@ namespace ConsultarMRP.Tests.Integrations;
 public sealed class Vp6ClientTests
 {
     [Fact]
+    public async Task Branch_page_preserves_envelope_fields_and_does_not_fetch_next()
+    {
+        using var f = new Fixture();
+        f.OnGet = _ => Fixture.Json(new { count = 6, next = "?page=3&page_size=1", previous = "?page=1&page_size=1", total_pages = 6,
+            results = new[] { new { id = 4, nome = "FILIAL", codigo = "2", marca = "JEEP", nome_dealernet = "", ativo_integracao = true, label = "2 - FILIAL" } } });
+        var result = await f.Client.GetBranchesPageAsync("alpha", 2, 1);
+        var request = Assert.Single(f.Requests, x => x.Method == "GET");
+        Assert.Equal("/api/planejamento/plan_filial/", request.Uri.AbsolutePath);
+        Assert.Equal("?page=2&page_size=1", request.Uri.Query);
+        Assert.Equal("alpha", request.Schema);
+        Assert.Equal(6, result.Count);
+        Assert.Equal(6, result.TotalPages);
+        Assert.Equal("?page=3&page_size=1", result.Next);
+        Assert.Equal("?page=1&page_size=1", result.Previous);
+        var branch = Assert.Single(result.Results);
+        Assert.Equal(4, branch.Id);
+        Assert.Equal("", branch.NomeDealernet);
+        Assert.True(branch.AtivoIntegracao);
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(6, json.RootElement.GetProperty("total_pages").GetInt32());
+        Assert.True(json.RootElement.GetProperty("results")[0].GetProperty("ativo_integracao").GetBoolean());
+        Assert.Equal("", json.RootElement.GetProperty("results")[0].GetProperty("nome_dealernet").GetString());
+    }
+
+    [Theory]
+    [InlineData("https://external.test/api/planejamento/plan_filial/?page=2")]
+    [InlineData("/api/login/")]
+    public async Task Branch_page_rejects_unsafe_links(string next)
+    {
+        using var f = new Fixture();
+        f.OnGet = _ => Fixture.Json(new { count = 1, next, results = Array.Empty<object>() });
+        Assert.Equal(Vp6Error.InvalidResponse, (await Assert.ThrowsAsync<Vp6Exception>(() =>
+            f.Client.GetBranchesPageAsync("alpha"))).Error);
+        Assert.Single(f.Requests, x => x.Method == "GET");
+    }
+
+    [Fact]
     public async Task First_access_logs_in_and_concurrent_calls_reuse_one_session()
     {
         using var fixture = new Fixture();

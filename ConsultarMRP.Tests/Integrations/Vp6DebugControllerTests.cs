@@ -67,6 +67,7 @@ public sealed class Vp6DebugControllerTests
 
     private sealed class StubClient(Exception error) : IVp6Client
     {
+        public Task<Vp6BranchPage> GetBranchesPageAsync(string schema, int page = 1, int pageSize = 1000, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<Vp6Organization>> GetOrganizationsAsync(CancellationToken cancellationToken = default) =>
             Task.FromException<IReadOnlyList<Vp6Organization>>(error);
         public Task<IReadOnlyList<Vp6Version>> GetVersionsAsync(string schema, CancellationToken cancellationToken = default) => throw new NotSupportedException();

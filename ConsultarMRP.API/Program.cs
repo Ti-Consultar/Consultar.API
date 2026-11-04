@@ -16,7 +16,7 @@ var connectionString = GetRequiredConnectionString(builder);
 var allowedOrigins = GetRequiredCorsOrigins(builder.Configuration, environmentName);
 
 DependencyInjectionConfig.Configure(builder.Services, builder.Configuration, connectionString);
-builder.Services.AddVp6(builder.Configuration);
+builder.Services.AddAccountPlanVp6Integration(builder.Configuration);
 
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserRepository>();

@@ -10,6 +10,7 @@ public interface IVp6Client
     Task<IReadOnlyList<Vp6Organization>> GetOrganizationsAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Vp6Version>> GetVersionsAsync(string schema, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Vp6Branch>> GetBranchesAsync(string schema, CancellationToken cancellationToken = default);
+    Task<Vp6BranchPage> GetBranchesPageAsync(string schema, int page = 1, int pageSize = 1000, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Vp6CostCenter>> GetCostCentersAsync(string schema, CancellationToken cancellationToken = default);
     Task<Vp6DreResponse> GetDreAsync(string schema, Vp6DreQuery query, CancellationToken cancellationToken = default);
 }
@@ -24,6 +25,29 @@ public sealed class Vp6Client(Vp6Transport transport, Vp6TokenCoordinator tokens
 
     public Task<IReadOnlyList<Vp6Branch>> GetBranchesAsync(string schema, CancellationToken cancellationToken = default) =>
         GetPagesAsync<Vp6Branch>("planejamento/plan_filial/", RequireSchema(schema), cancellationToken);
+
+    public async Task<Vp6BranchPage> GetBranchesPageAsync(string schema, int page = 1, int pageSize = 1000, CancellationToken cancellationToken = default)
+    {
+        RequireSchema(schema);
+        ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var uri = Resolve(FormattableString.Invariant($"planejamento/plan_filial/?page={page}&page_size={pageSize}"));
+        var result = await GetAsync<Vp6Page<Vp6Branch>>(uri, schema, cancellationToken);
+        if (result.Results is null || result.Count < 0 || result.TotalPages < 0 || result.Results.Any(x => x is null))
+            throw new Vp6Exception(Vp6Error.InvalidResponse);
+        ValidatePageLink(uri, result.Next);
+        ValidatePageLink(uri, result.Previous);
+        return new(result.Count, result.Next, result.Previous, result.TotalPages, result.Results);
+    }
+
+    private static void ValidatePageLink(Uri endpoint, string? link)
+    {
+        if (string.IsNullOrWhiteSpace(link)) return;
+        if (!Uri.TryCreate(endpoint, link, out var uri) || uri.Scheme != endpoint.Scheme ||
+            uri.Authority != endpoint.Authority || uri.AbsolutePath != endpoint.AbsolutePath ||
+            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0)
+            throw new Vp6Exception(Vp6Error.InvalidResponse);
+    }
 
     public Task<IReadOnlyList<Vp6CostCenter>> GetCostCentersAsync(string schema, CancellationToken cancellationToken = default) =>
         GetPagesAsync<Vp6CostCenter>("planejamento/plan_centro_custo/", RequireSchema(schema), cancellationToken);

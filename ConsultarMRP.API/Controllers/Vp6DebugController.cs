@@ -76,18 +76,7 @@ public sealed class Vp6DebugController(IVp6Client client) : ControllerBase
         }
         catch (Vp6Exception ex)
         {
-            // Upstream 401/403 are not MRP authentication challenges.
-            var status = ex.Error switch
-            {
-                Vp6Error.Timeout => StatusCodes.Status504GatewayTimeout,
-                Vp6Error.Unavailable or Vp6Error.Configuration => StatusCodes.Status503ServiceUnavailable,
-                _ => StatusCodes.Status502BadGateway
-            };
-            var problem = new ProblemDetails { Status = status, Title = ex.Message };
-            problem.Extensions["vp6Error"] = ex.Error.ToString();
-            if (ex.TransportError.HasValue) problem.Extensions["vp6TransportError"] = ex.TransportError.Value.ToString();
-            if (ex.StatusCode.HasValue) problem.Extensions["vp6StatusCode"] = (int)ex.StatusCode.Value;
-            return StatusCode(status, problem);
+            return Vp6Problems.From(ex);
         }
     }
 }

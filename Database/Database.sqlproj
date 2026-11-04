@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
@@ -63,6 +63,9 @@
   <ItemGroup>
     <Build Include="dbo\Tables\Users.sql" />
     <Build Include="dbo\Tables\Companies.sql" />
+    <Build Include="dbo\Tables\AccountPlanVp6Integration.sql" />
+    <None Include="Scripts\UpgradeVp6IntegrationToAccountPlan.sql" />
+    <None Include="Scripts\AddVp6BranchId.sql" />
     <Build Include="dbo\Tables\SubCompanies.sql" />
     <Build Include="dbo\Tables\Permissions.sql" />
     <Build Include="dbo\Tables\CompanyUsers.sql" />

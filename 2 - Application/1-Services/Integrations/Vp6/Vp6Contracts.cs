@@ -26,8 +26,8 @@ public sealed record Vp6Branch
     public string? Nome { get; init; }
     public string? Codigo { get; init; }
     public string? Marca { get; init; }
-    public string? NomeDealernet { get; init; }
-    public bool? AtivoIntegracao { get; init; }
+    [JsonPropertyName("nome_dealernet")] public string? NomeDealernet { get; init; }
+    [JsonPropertyName("ativo_integracao")] public bool? AtivoIntegracao { get; init; }
     public string? Label { get; init; }
 }
 public sealed record Vp6CostCenter
@@ -40,6 +40,9 @@ public sealed record Vp6CostCenter
     public DateTimeOffset? UpdatedAt { get; init; }
 }
 internal sealed record Vp6Page<T>(int Count, string? Next, string? Previous, int? TotalPages, List<T>? Results);
+
+public sealed record Vp6BranchPage(int Count, string? Next, string? Previous,
+    [property: JsonPropertyName("total_pages")] int? TotalPages, IReadOnlyList<Vp6Branch> Results);
 
 public sealed record Vp6DreQuery(long Versao, DateOnly DataInicio, DateOnly DataFim, string Visao, bool IncluirContas)
 {
