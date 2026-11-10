@@ -120,7 +120,14 @@ public static class DreV2Mapper
         if (referenceMonth is null)
             return Array.Empty<DreBoundRowDefinition>();
 
-        var totalizersByName = referenceMonth.Totalizer
+        return BindStructure(referenceMonth.Totalizer);
+    }
+
+    /// <summary>Binds the same report catalog using only persisted structural metadata.</summary>
+    public static IReadOnlyList<DreBoundRowDefinition> BindStructure(IReadOnlyList<TotalizerParentRespone> structureTotalizers)
+    {
+        if (structureTotalizers.Count == 0) return Array.Empty<DreBoundRowDefinition>();
+        var totalizersByName = structureTotalizers
             .GroupBy(totalizer => totalizer.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
         var result = new List<DreBoundRowDefinition>(DreRowCatalog.All.Count);

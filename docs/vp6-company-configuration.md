@@ -12,7 +12,7 @@ Não basta renomear companyId no frontend: envie o ID real de AccountPlans corre
 
 ## Persistência e DI
 
-`dbo.AccountPlanVp6Integration`: AccountPlanId (PK/FK para AccountPlans.Id), SchemaName (nvarchar(max), obrigatório), BranchId (bigint, nullable para registros legados), Enabled, CreatedAt/UpdatedAt (datetimeoffset(7), UTC) e UpdatedByUserId (FK para Users). Uma configuração por plano; vários planos podem compartilhar um schema. FKs usam ON DELETE NO ACTION. Exclusão lógica do grupo/empresa/filial impede o acesso sem apagar a configuração. Exclusão física do plano exige tratar a configuração explicitamente.
+`dbo.AccountPlanVp6Integration`: AccountPlanId (PK/FK para AccountPlans.Id), SchemaName (nvarchar(max), obrigatório), BranchIds (nvarchar(max), lista JSON obrigatória, podendo ser vazia), Enabled, CreatedAt/UpdatedAt (datetimeoffset(7), UTC) e UpdatedByUserId (FK para Users). Uma configuração por plano; vários planos podem compartilhar um schema. FKs usam ON DELETE NO ACTION. Exclusão lógica do grupo/empresa/filial impede o acesso sem apagar a configuração. Exclusão física do plano exige tratar a configuração explicitamente.
 
 O perfil de credenciais e os tokens continuam exclusivamente no backend. Auditoria vem do relógio do servidor e do principal JWT MRP; não é aceita no payload. PUT sem alteração funcional preserva a auditoria.
 
@@ -49,7 +49,7 @@ As rotas anteriores `/api/company/{companyId}/integrations/vp6` foram substituí
 {
   "accountPlanId": 123,
   "configured": false,
-  "branchId": null,
+  "branchIds": [],
   "complete": false,
   "schemaName": null,
   "enabled": false,
@@ -85,7 +85,7 @@ Consulta organizações, confirma o schema por identidade exata e consulta vers�
 ### PUT
 
 ```json
-{ "schemaName": "empresa_exemplo", "branchId": 4, "enabled": true }
+{ "schemaName": "empresa_exemplo", "branchIds": [4, 5], "enabled": true }
 ```
 
 Sucesso (200), também usado pelo GET configurado:
@@ -94,7 +94,7 @@ Sucesso (200), também usado pelo GET configurado:
 {
   "accountPlanId": 123,
   "configured": true,
-  "branchId": 4,
+  "branchIds": [4, 5],
   "complete": true,
   "schemaName": "empresa_exemplo",
   "enabled": true,
@@ -199,30 +199,25 @@ Erros específicos: `409 / AccountPlanVp6NotConfigured` quando não há configur
 
 O cliente interno mantém `GetBranchesAsync` para percorrer todas as páginas e adiciona `GetBranchesPageAsync(schema, page, pageSize, cancellationToken)` para obter uma única página. Os campos de filial `nome_dealernet` e `ativo_integracao` são serializados explicitamente em snake_case, inclusive na consulta de diagnóstico existente.
 
-## Vínculo da filial VP6 (contrato atualizado)
+## Vínculo das filiais VP6
 
-O vínculo persistido é `accountPlanId → schemaName + branchId`. `branchId` é o ID externo da filial VP6, não o código nem o SubCompanyId do MRP. Não é globalmente único nem uma FK para tabelas locais; é validado dentro do schema selecionado. Não há importação de orçamento nesta entrega.
+O vínculo é accountPlanId → schemaName + branchIds. Cada ID é externo ao MRP e validado dentro do schema selecionado.
 
-PUT `/api/accountplans/{accountPlanId}/integrations/vp6`:
+PUT /api/accountplans/{accountPlanId}/integrations/vp6:
 
 ```json
-{ "schemaName": "empresa_exemplo", "branchId": 4, "enabled": true }
+{ "schemaName": "empresa_exemplo", "branchIds": [4, 5], "enabled": true }
 ```
 
-GET e PUT retornam os campos anteriores acrescidos de `branchId` (número ou null) e `complete` (booleano). `configured` continua indicando existência do registro; `complete` indica que esse registro tem filial selecionada, não uma garantia de disponibilidade atual da VP6. Novos vínculos exigem filial mesmo quando desabilitados. O PUT é uma representação completa: enviar sempre branchId; omiti-lo não preserva silenciosamente uma filial existente.
+branchIds é opcional: omissão, null e [] salvam o vínculo sem filiais. O PUT substitui a lista inteira, portanto esses valores também removem a seleção anterior. IDs repetidos são deduplicados e a lista é ordenada. GET e PUT retornam branchIds como uma lista (vazia quando não há seleção), substituindo branchId. Os consumidores devem atualizar o contrato. configured e complete indicam a existência da configuração, inclusive sem filiais.
 
-Criar, mudar schema, mudar filial ou reativar valida organizações, acesso às versões e a presença do ID na lista completa/paginada de filiais daquele schema. Chamadas externas precedem a transação. Uma falha mantém todos os campos anteriores; a verificação de concorrência inclui BranchId. Desabilitar preservando schema e filial ou repetir a mesma configuração não consulta a VP6.
+Criar, mudar schema, mudar a lista ou reativar valida organizações e versões. Quando há filiais selecionadas, todos os IDs são validados na lista completa do VP6; qualquer ID ausente rejeita toda a alteração com 422 / AccountPlanVp6BranchNotListed. Sem filiais, a consulta de filiais não é necessária. Desabilitar sem alterar schema/lista ou repetir a configuração funciona sem consultar o VP6. Concorrência e auditoria consideram a lista.
 
-Configurações antigas permanecem com BranchId=null e complete=false, sem backfill ou escolha automática. Podem ser salvas sem mudanças ou desabilitadas sem filial; para trocar schema ou reativar, é necessário selecionar uma filial. Uma filial já preenchida não pode ser apagada por omissão/null.
-
-Para selecionar uma filial ANTES de salvar:
-
-`GET /api/accountplans/{accountPlanId}/integrations/vp6/branches?schemaName=empresa_exemplo&page=1&page_size=1000`
-
-O parâmetro opcional schemaName é validado contra as organizações acessíveis ao perfil VP6 após autorização de edição do plano. A consulta não persiste dados. Sem o parâmetro, mantém-se a consulta ao schema salvo. O envelope continua count/next/previous/total_pages/results. Ao trocar o schema na modal, limpar a filial anterior. O teste de conexão existente continua testando o schema; a validação da filial é feita novamente no PUT.
-
-Erros adicionais: `400 / AccountPlanVp6BranchRequired` e `422 / AccountPlanVp6BranchNotListed`. Os demais códigos e regras de autorização permanecem.
+A consulta prévia continua disponível:
+GET /api/accountplans/{accountPlanId}/integrations/vp6/branches?schemaName=empresa_exemplo&page=1&page_size=1000
 
 ### Publicação do banco
 
-A definição autoritativa em Database/dbo/Tables/AccountPlanVp6Integration.sql inclui BranchId BIGINT NULL. Publicar a alteração revisada via projeto SQL/DACPAC antes da API. Como alternativa aditiva para uma tabela existente, revisar e executar Database/Scripts/AddVp6BranchId.sql pelo processo da equipe. O script está incluído como None no projeto, não é executado no startup nem automaticamente no publish. O script de upgrade de CompanyId para AccountPlanId também inclui a coluna na criação de novas tabelas. Para tabelas já existentes, aplicar a alteração adicional. Nenhum banco remoto foi alterado; não há migration EF.
+Executar Database/Scripts/AddVp6BranchIds.sql antes da nova API, interrompendo escritas durante a atualização. O script cria BranchIds NVARCHAR(MAX) com uma lista JSON, converte cada BranchId existente para uma lista com um item e mantém vínculos sem filial como []. É transacional e pode ser reexecutado. A coluna antiga é mantida para limpeza posterior e deixa de ser usada pela API. Não retornar à API antiga após novos vínculos com múltiplas filiais.
+
+A definição autoritativa do projeto SQL também foi atualizada. Para preservar os dados antigos, executar o script antes de publicar o DACPAC e revisar o plano de publicação para a remoção da coluna antiga. O script está incluído como None e não é executado automaticamente. Nenhum banco remoto foi alterado.

@@ -64,8 +64,12 @@
     <Build Include="dbo\Tables\Users.sql" />
     <Build Include="dbo\Tables\Companies.sql" />
     <Build Include="dbo\Tables\AccountPlanVp6Integration.sql" />
+    <Build Include="dbo\Tables\Vp6DreMapping.sql" />
+    <Build Include="dbo\Tables\Vp6DreMappingItem.sql" />
+    <None Include="Scripts\AddVp6DreMapping.sql" />
     <None Include="Scripts\UpgradeVp6IntegrationToAccountPlan.sql" />
     <None Include="Scripts\AddVp6BranchId.sql" />
+    <None Include="Scripts\AddVp6BranchIds.sql" />
     <Build Include="dbo\Tables\SubCompanies.sql" />
     <Build Include="dbo\Tables\Permissions.sql" />
     <Build Include="dbo\Tables\CompanyUsers.sql" />

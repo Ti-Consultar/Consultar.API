@@ -44,23 +44,25 @@ public sealed class AccountPlanVp6IntegrationService(AccountPlanVp6IntegrationRe
         if (!request.Enabled.HasValue) throw new AccountPlanVp6Exception(AccountPlanVp6Error.InvalidRequest);
         var enabled = request.Enabled.Value;
         var expected = await repository.GetAsync(accountPlanId, ct);
-        var branchId = request.BranchId;
-        // Legacy null links can only be preserved unchanged or disabled; never created or reactivated.
-        if (branchId is null && (expected is null || expected.BranchId is not null ||
-            expected.SchemaName != schema || (!expected.Enabled && enabled)))
-            throw new AccountPlanVp6Exception(AccountPlanVp6Error.BranchRequired);
-        if (expected is null || expected.SchemaName != schema || expected.BranchId != branchId || (!expected.Enabled && enabled))
+        var branchIds = (request.BranchIds ?? []).Distinct().OrderBy(id => id).ToArray();
+        if (expected is null || expected.SchemaName != schema || !expected.BranchIds.SequenceEqual(branchIds) || (!expected.Enabled && enabled))
         {
             schema = (await ValidateConnectionAsync(schema, ct)).SchemaName;
-            var branches = await vp6.GetBranchesAsync(schema, ct);
-            var matches = branches.Count(x => x.Id == branchId);
-            if (matches == 0) throw new AccountPlanVp6Exception(AccountPlanVp6Error.BranchNotListed);
-            if (matches != 1) throw new Vp6Exception(Vp6Error.InvalidResponse);
+            if (branchIds.Length > 0)
+            {
+                var branches = await vp6.GetBranchesAsync(schema, ct);
+                foreach (var branchId in branchIds)
+                {
+                    var matches = branches.Count(x => x.Id == branchId);
+                    if (matches == 0) throw new AccountPlanVp6Exception(AccountPlanVp6Error.BranchNotListed);
+                    if (matches != 1) throw new Vp6Exception(Vp6Error.InvalidResponse);
+                }
+            }
         }
 
         try
         {
-            var saved = await repository.SaveAsync(accountPlanId, userId, schema, enabled, expected, clock.GetUtcNow(), ct, branchId);
+            var saved = await repository.SaveAsync(accountPlanId, userId, schema, enabled, expected, clock.GetUtcNow(), ct, branchIds);
             return Map(accountPlanId, saved);
         }
         catch (AccountPlanVp6PersistenceException ex)
@@ -108,6 +110,6 @@ public sealed class AccountPlanVp6IntegrationService(AccountPlanVp6IntegrationRe
     }
 
     private static AccountPlanVp6Configuration Map(int accountPlanId, AccountPlanVp6Integration? entity) => entity is null
-        ? new(accountPlanId, false, null, false, null, null, null)
-        : new(accountPlanId, true, entity.SchemaName, entity.Enabled, entity.CreatedAt, entity.UpdatedAt, entity.UpdatedByUserId, entity.BranchId);
+        ? new(accountPlanId, false, null, false, null, null, null, [])
+        : new(accountPlanId, true, entity.SchemaName, entity.Enabled, entity.CreatedAt, entity.UpdatedAt, entity.UpdatedByUserId, entity.BranchIds);
 }

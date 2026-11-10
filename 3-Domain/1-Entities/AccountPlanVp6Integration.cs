@@ -4,7 +4,7 @@ public sealed class AccountPlanVp6Integration
 {
     public int AccountPlanId { get; set; }
     public string SchemaName { get; set; } = string.Empty;
-    public long? BranchId { get; set; }
+    public long[] BranchIds { get; set; } = [];
     public bool Enabled { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

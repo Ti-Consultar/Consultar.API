@@ -2,6 +2,7 @@ using _2___Application._1_Services.DRE.V2;
 using _2___Application._2_Dto_s.DRE.V2;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace ConsultarMRP.API.Controllers;
 
@@ -16,6 +17,33 @@ public sealed class DreV2Controller : ControllerBase
     public DreV2Controller(DreV2Service service)
     {
         _service = service;
+    }
+
+    /// <summary>Lista as linhas da DRE do plano, sem valores e sem depender de ano ou lançamentos.</summary>
+    [HttpGet("structure")]
+    [ProducesResponseType(typeof(DreStructureDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> GetStructure([FromQuery] int accountPlanId,
+        [FromServices] DreStructureService structure, CancellationToken cancellationToken)
+    {
+        var claim = User.FindFirstValue("userId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (User.Identity?.IsAuthenticated != true || !int.TryParse(claim, out var userId) || userId <= 0)
+            return StructureError(401, "Unauthenticated", "Sessão MRP inválida.");
+        try { return Ok(await structure.GetAsync(accountPlanId, userId, cancellationToken)); }
+        catch (ArgumentException) { return StructureError(400, "DreInvalidRequest", "accountPlanId deve ser maior que zero."); }
+        catch (KeyNotFoundException) { return StructureError(404, "DreAccountPlanNotFound", "Plano não encontrado."); }
+        catch (DreV2MappingException)
+        { return StructureError(409, "DreStructureNotConfigured", "A estrutura do plano não corresponde ao catálogo da DRE V2."); }
+    }
+
+    private static ObjectResult StructureError(int status, string code, string title)
+    {
+        var problem = new ProblemDetails { Status = status, Title = title };
+        problem.Extensions["code"] = code;
+        return new ObjectResult(problem) { StatusCode = status };
     }
 
     /// <summary>

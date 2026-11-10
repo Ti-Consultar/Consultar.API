@@ -12,6 +12,8 @@ namespace _4_InfraData._1_Context
         public DbSet<UserModel> Users { get; set; }
         public DbSet<CompanyModel> Companies { get; set; }
         public DbSet<AccountPlanVp6Integration> AccountPlanVp6Integrations { get; set; }
+        public DbSet<Vp6DreMapping> Vp6DreMappings { get; set; }
+        public DbSet<Vp6DreMappingItem> Vp6DreMappingItems { get; set; }
         public DbSet<SubCompanyModel> SubCompanies { get; set; }
         public DbSet<CompanyUserModel> CompanyUsers { get; set; }
         public DbSet<PermissionModel> Permissions { get; set; }
@@ -46,6 +48,30 @@ namespace _4_InfraData._1_Context
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     base.OnModelCreating(modelBuilder);
+    modelBuilder.Entity<Vp6DreMapping>(entity =>
+    {
+        entity.ToTable("Vp6DreMapping", "dbo");
+        entity.HasKey(x => x.AccountPlanId);
+        entity.Property(x => x.AccountPlanId).ValueGeneratedNever();
+        entity.Property(x => x.Revision).IsConcurrencyToken();
+        entity.Property(x => x.ContextKey).HasMaxLength(64).IsRequired();
+        entity.Property(x => x.Visao).HasMaxLength(100).IsRequired();
+        entity.Property(x => x.UpdatedAt).HasPrecision(7);
+        entity.HasOne<AccountPlanVp6Integration>().WithOne().HasForeignKey<Vp6DreMapping>(x => x.AccountPlanId).OnDelete(DeleteBehavior.NoAction);
+        entity.HasOne<UserModel>().WithMany().HasForeignKey(x => x.UpdatedByUserId).OnDelete(DeleteBehavior.NoAction);
+    });
+    modelBuilder.Entity<Vp6DreMappingItem>(entity =>
+    {
+        entity.ToTable("Vp6DreMappingItem", "dbo");
+        entity.HasKey(x => x.Id);
+        entity.Property(x => x.Id).ValueGeneratedNever();
+        entity.Property(x => x.SourceType).HasMaxLength(20).IsRequired();
+        entity.Property(x => x.SourceName).HasMaxLength(500);
+        entity.Property(x => x.SourceCode).HasMaxLength(200);
+        entity.HasIndex(x => new { x.AccountPlanId, x.SourceType, x.SourceId }).IsUnique();
+        entity.HasOne<Vp6DreMapping>().WithMany().HasForeignKey(x => x.AccountPlanId).OnDelete(DeleteBehavior.NoAction);
+        entity.HasOne<AccountPlanClassification>().WithMany().HasForeignKey(x => x.DestinationClassificationId).OnDelete(DeleteBehavior.NoAction);
+    });
     modelBuilder.Entity<AccountPlanVp6Integration>(entity =>
     {
         entity.ToTable("AccountPlanVp6Integration", "dbo", table =>
@@ -53,7 +79,14 @@ namespace _4_InfraData._1_Context
         entity.HasKey(x => x.AccountPlanId);
         entity.Property(x => x.AccountPlanId).ValueGeneratedNever();
         entity.Property(x => x.SchemaName).IsRequired();
-        entity.Property(x => x.BranchId).HasColumnType("bigint").IsRequired(false);
+        entity.Property(x => x.BranchIds).HasColumnType("nvarchar(max)")
+            .HasConversion(
+                ids => System.Text.Json.JsonSerializer.Serialize(ids, (System.Text.Json.JsonSerializerOptions?)null),
+                json => System.Text.Json.JsonSerializer.Deserialize<long[]>(json, (System.Text.Json.JsonSerializerOptions?)null)!)
+            .Metadata.SetValueComparer(new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<long[]>(
+                (a, b) => a!.SequenceEqual(b!),
+                ids => ids.Aggregate(0, (hash, id) => HashCode.Combine(hash, id)),
+                ids => ids.ToArray()));
         entity.Property(x => x.CreatedAt).HasPrecision(7);
         entity.Property(x => x.UpdatedAt).HasPrecision(7);
         entity.HasOne<AccountPlansModel>().WithOne().HasForeignKey<AccountPlanVp6Integration>(x => x.AccountPlanId)

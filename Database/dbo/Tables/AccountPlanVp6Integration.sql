@@ -2,7 +2,7 @@ CREATE TABLE [dbo].[AccountPlanVp6Integration]
 (
     [AccountPlanId] INT NOT NULL,
     [SchemaName] NVARCHAR(MAX) NOT NULL,
-    [BranchId] BIGINT NULL,
+    [BranchIds] NVARCHAR(MAX) NOT NULL DEFAULT N'[]',
     [Enabled] BIT NOT NULL,
     [CreatedAt] DATETIMEOFFSET(7) NOT NULL,
     [UpdatedAt] DATETIMEOFFSET(7) NOT NULL,

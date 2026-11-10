@@ -57,14 +57,19 @@ public sealed class Vp6Client(Vp6Transport transport, Vp6TokenCoordinator tokens
         RequireSchema(schema);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentException.ThrowIfNullOrWhiteSpace(query.Visao);
+        if (query.DataInicio.HasValue != query.DataFim.HasValue) throw new ArgumentException("Informe ambas as datas ou nenhuma.", nameof(query));
         if (query.DataFim < query.DataInicio) throw new ArgumentException("Período inválido.", nameof(query));
+        if (query.Filial.HasValue && query.Filiais is { Count: > 0 })
+            throw new ArgumentException("Informe Filial ou Filiais, não ambos.", nameof(query));
+        if (query.Filiais?.Any(id => id <= 0) == true || query.Filial <= 0)
+            throw new ArgumentException("Os IDs de filial devem ser positivos.", nameof(query));
         var values = new Dictionary<string, string?>
         {
             ["versao"] = query.Versao.ToString(CultureInfo.InvariantCulture),
-            ["data_inicio"] = query.DataInicio.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["data_fim"] = query.DataFim.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["data_inicio"] = query.DataInicio?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["data_fim"] = query.DataFim?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["visao"] = query.Visao,
-            ["incluir_contas"] = Bool(query.IncluirContas),
+            ["incluir_contas"] = query.IncluirContas ? "1" : "0",
             ["filial"] = query.Filial?.ToString(CultureInfo.InvariantCulture),
             ["centro_custo"] = query.CentroCusto?.ToString(CultureInfo.InvariantCulture),
             ["incluir_ano_anterior"] = Bool(query.IncluirAnoAnterior),
@@ -72,6 +77,8 @@ public sealed class Vp6Client(Vp6Transport transport, Vp6TokenCoordinator tokens
         };
         var queryString = string.Join("&", values.Where(x => x.Value is not null)
             .Select(x => $"{Uri.EscapeDataString(x.Key)}={Uri.EscapeDataString(x.Value!)}"));
+        foreach (var branchId in query.Filiais?.Distinct() ?? Enumerable.Empty<long>())
+            queryString += "&filial=" + branchId.ToString(CultureInfo.InvariantCulture);
         return GetAsync<Vp6DreResponse>(Resolve("dre/painel/?" + queryString), schema, cancellationToken);
     }
 

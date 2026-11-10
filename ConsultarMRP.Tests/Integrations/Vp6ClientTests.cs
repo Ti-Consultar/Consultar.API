@@ -15,6 +15,41 @@ namespace ConsultarMRP.Tests.Integrations;
 public sealed class Vp6ClientTests
 {
     [Fact]
+    public async Task Dre_serializes_all_branches_as_repeated_query_parameters()
+    {
+        using var f = new Fixture();
+        f.OnGet = _ => Fixture.Json(new { meses = Array.Empty<string>(), linhas = Array.Empty<object>() });
+        await f.Client.GetDreAsync("alpha", new Vp6DreQuery(2, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 1), "contabil", true)
+            { Filiais = new long[] { 4, 1, 3, 5, 2 } });
+        var request = Assert.Single(f.Requests, x => x.Method == "GET");
+        Assert.Equal("alpha", request.Schema);
+        Assert.Equal("?versao=2&data_inicio=2026-01-01&data_fim=2026-12-01&visao=contabil&incluir_contas=1&filial=4&filial=1&filial=3&filial=5&filial=2", request.Uri.Query);
+    }
+
+    [Fact]
+    public async Task Dre_rejects_conflicting_or_invalid_branch_filters_before_http()
+    {
+        using var f = new Fixture();
+        await Assert.ThrowsAsync<ArgumentException>(() => f.Client.GetDreAsync("alpha",
+            new Vp6DreQuery(1, null, null, "contabil", false) { Filial = 1, Filiais = new long[] { 2 } }));
+        await Assert.ThrowsAsync<ArgumentException>(() => f.Client.GetDreAsync("alpha",
+            new Vp6DreQuery(1, null, null, "contabil", false) { Filiais = new long[] { 0 } }));
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public async Task Structure_query_omits_dates_and_uses_existing_tenant_and_branch_contract()
+    {
+        using var f = new Fixture();
+        f.OnGet = _ => Fixture.Json(new { meses = Array.Empty<string>(), linhas = Array.Empty<object>() });
+        await f.Client.GetDreAsync("alpha", new Vp6DreQuery(1, null, null, "contabil", false) { Filial = 4 });
+        var request = Assert.Single(f.Requests, x => x.Method == "GET");
+        Assert.Equal("alpha", request.Schema);
+        Assert.Equal("/api/dre/painel/", request.Uri.AbsolutePath);
+        Assert.Equal("?versao=1&visao=contabil&incluir_contas=0&filial=4", request.Uri.Query);
+    }
+
+    [Fact]
     public async Task Branch_page_preserves_envelope_fields_and_does_not_fetch_next()
     {
         using var f = new Fixture();
@@ -222,7 +257,7 @@ public sealed class Vp6ClientTests
         var uri = fixture.Requests.Last().Uri.AbsoluteUri;
         Assert.Contains("visao=valor%20%26%20outro", uri);
         Assert.Contains("data_inicio=2026-01-01", uri);
-        Assert.Contains("incluir_contas=true", uri);
+        Assert.Contains("incluir_contas=1", uri);
         Assert.DoesNotContain("filial=", uri);
     }
 

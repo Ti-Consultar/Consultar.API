@@ -44,10 +44,11 @@ internal sealed record Vp6Page<T>(int Count, string? Next, string? Previous, int
 public sealed record Vp6BranchPage(int Count, string? Next, string? Previous,
     [property: JsonPropertyName("total_pages")] int? TotalPages, IReadOnlyList<Vp6Branch> Results);
 
-public sealed record Vp6DreQuery(long Versao, DateOnly DataInicio, DateOnly DataFim, string Visao, bool IncluirContas)
+public sealed record Vp6DreQuery(long Versao, DateOnly? DataInicio, DateOnly? DataFim, string Visao, bool IncluirContas)
 {
-    // Only a single identifier is supported until the list format is confirmed.
+    // Legacy single-branch filter used by existing callers.
     public long? Filial { get; init; }
+    public IReadOnlyList<long>? Filiais { get; init; }
     public long? CentroCusto { get; init; }
     public bool? IncluirAnoAnterior { get; init; }
     public bool? IncluirRateio { get; init; }

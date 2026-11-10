@@ -23,6 +23,17 @@ public sealed class AccountPlanVp6IntegrationController(AccountPlanVp6Integratio
 {
     private const string Editors = "Gestor,Admin,Consultor,Desenvolvedor";
 
+    /// <summary>Retorna somente a estrutura DRE do vínculo canônico do plano, sem valores financeiros.</summary>
+    [HttpGet("dre/structure")]
+    [ProducesResponseType(typeof(Vp6DreStructureDto), StatusCodes.Status200OK)]
+    public Task<IActionResult> DreStructure(int accountPlanId, [FromServices] Vp6DreStructureService dre,
+        CancellationToken cancellationToken, [FromQuery] int? integrationId = null,
+        [FromQuery] long versao = 1, [FromQuery] string visao = "contabil", [FromQuery] bool incluirContas = false,
+        [FromQuery(Name = "data_inicio")] DateOnly? dataInicio = null,
+        [FromQuery(Name = "data_fim")] DateOnly? dataFim = null) =>
+        ExecuteAsync(userId => dre.GetAsync(accountPlanId, userId, integrationId, versao, visao, incluirContas,
+            cancellationToken, dataInicio, dataFim));
+
     /// <summary>Consulta uma página de filiais do schema salvo para o plano, inclusive com integração desabilitada.</summary>
     [Authorize(Roles = Editors)]
     [HttpGet("branches")]
@@ -70,9 +81,10 @@ public sealed class AccountPlanVp6IntegrationController(AccountPlanVp6Integratio
             var (status, title) = ex.Error switch
             {
                 AccountPlanVp6Error.NotFound => (404, "Plano não encontrado."),
-                AccountPlanVp6Error.BranchRequired => (400, "Selecione uma filial VP6."),
                 AccountPlanVp6Error.BranchNotListed => (422, "Filial não listada para o schema VP6 selecionado."),
-                AccountPlanVp6Error.NotConfigured => (409, "Configure o schema VP6 do plano antes de consultar filiais."),
+                AccountPlanVp6Error.NotConfigured => (409, "Configure a integração VP6 do plano antes da consulta."),
+                AccountPlanVp6Error.IntegrationMismatch => (400, "A integração selecionada não pertence ao plano autorizado."),
+                AccountPlanVp6Error.Disabled => (409, "A integração VP6 está desabilitada."),
                 AccountPlanVp6Error.InvalidPagination => (400, "page e page_size devem ser maiores que zero."),
                 AccountPlanVp6Error.Forbidden => (403, "Sem permissão de edição do escopo do plano."),
                 AccountPlanVp6Error.SchemaNotListed => (422, "Schema não listado para o perfil VP6 configurado."),

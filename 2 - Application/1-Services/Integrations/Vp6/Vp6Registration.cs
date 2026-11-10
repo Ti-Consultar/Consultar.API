@@ -15,6 +15,9 @@ public static class Vp6Registration
         services.AddVp6(configuration);
         services.AddScoped<_4_InfraData._1_Repositories.AccountPlanVp6IntegrationRepository>();
         services.AddScoped<AccountPlanVp6IntegrationService>();
+        services.AddScoped<Vp6DreStructureService>();
+        services.AddScoped<Vp6DreMappingService>();
+        services.TryAddScoped<_4_InfraData._1_Repositories.AccountPlanAccessRepository>();
         return services;
     }
 
