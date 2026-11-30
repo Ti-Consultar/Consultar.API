@@ -67,7 +67,7 @@ public sealed class Vp6DreMappingService(CoreServiceDbContext db, AccountPlanAcc
         if (revision != request.ExpectedRevision) throw Error(409, "Conflict", "De/Para alterado por outra sessão. Recarregue antes de salvar.");
     }
 
-    private async Task<(Vp6DreMappingValidationDto Validation, Dictionary<long, Vp6DreStructureNodeDto> Sources)> Validate(
+    private async Task<(Vp6DreMappingValidationDto Validation, Dictionary<(string, long), Vp6DreStructureNodeDto> Sources)> Validate(
         int plan, int user, Vp6DreMappingRequest request, CancellationToken ct)
     {
         await Authorize(plan, user, true, ct);
@@ -82,29 +82,29 @@ public sealed class Vp6DreMappingService(CoreServiceDbContext db, AccountPlanAcc
         for (var i = 0; i < request.Items.Count; i++)
         {
             var item = request.Items[i];
-            if (item.SourceType != "CONTA" || item.SourceId <= 0)
-                issues.Add(new("InvalidSource", "Selecione uma CONTA VP6 com ID positivo; grupos e calculados não são entradas.", i));
+            if (item.SourceType is not ("CONTA" or "GRUPO" or "SUBGRUPO" or "AGREGADOR" or "INDICADOR") || item.SourceId <= 0)
+                issues.Add(new("InvalidSource", "Selecione uma conta, grupo, subgrupo, agregador ou indicador VP6 com ID positivo.", i));
             if (!seen.Add((item.SourceType, item.SourceId))) issues.Add(new("DuplicateSource", "Uma origem só pode ter um destino.", i));
             if (!destinations.Contains(item.DestinationClassificationId))
                 issues.Add(new("InvalidDestination", "Selecione uma classificação DRE do plano autorizado.", i));
         }
-        var sources = new Dictionary<long, Vp6DreStructureNodeDto>();
+        var sources = new Dictionary<(string, long), Vp6DreStructureNodeDto>();
         if (issues.Count == 0 && request.Items.Count > 0)
         {
             var tree = await structure.GetAsync(plan, user, versao: request.Versao, visao: request.Visao, incluirContas: true,
                 ct: ct, dataInicio: request.DataInicio, dataFim: request.DataFim);
-            var accounts = Flatten(tree.Groups.Concat(tree.CalculatedNodes).Concat(tree.OtherNodes))
-                .Where(n => n.Type == "CONTA" && n.Id.HasValue).GroupBy(n => n.Id!.Value).ToDictionary(g => g.Key, g => g.ToArray());
+            var nodes = Flatten(tree.Groups.Concat(tree.CalculatedNodes).Concat(tree.OtherNodes))
+                .Where(n => n.Id.HasValue).GroupBy(n => (n.Type, n.Id!.Value)).ToDictionary(g => g.Key, g => g.ToArray());
             for (var i = 0; i < request.Items.Count; i++)
             {
-                var id = request.Items[i].SourceId;
-                if (!accounts.TryGetValue(id, out var matches)) issues.Add(new("SourceNotFound", "Conta não encontrada na estrutura VP6 consultada.", i));
-                else if (matches.Length != 1) issues.Add(new("AmbiguousSource", "O ID da conta aparece mais de uma vez na estrutura VP6.", i));
-                else if (matches[0].Children.Count != 0 || matches[0].ReferenceIds.Count != 0)
+                var key = (request.Items[i].SourceType, request.Items[i].SourceId);
+                if (!nodes.TryGetValue(key, out var matches)) issues.Add(new("SourceNotFound", "Origem não encontrada na estrutura VP6 consultada.", i));
+                else if (matches.Length != 1) issues.Add(new("AmbiguousSource", "O tipo e ID da origem aparecem mais de uma vez na estrutura VP6.", i));
+                else if (matches[0].Type == "CONTA" && (matches[0].Children.Count != 0 || matches[0].ReferenceIds.Count != 0))
                     issues.Add(new("NonLeafSource", "Selecione uma conta analítica sem descendentes.", i));
                 else if (matches[0].Name?.Length > 500 || matches[0].Code?.Length > 200)
-                    issues.Add(new("InvalidSourceMetadata", "Metadados da conta excedem os limites suportados.", i));
-                else sources[id] = matches[0];
+                    issues.Add(new("InvalidSourceMetadata", "Metadados da origem excedem os limites suportados.", i));
+                else sources[key] = matches[0];
             }
         }
         return (new(issues.Count == 0, issues), sources);
@@ -152,7 +152,7 @@ public sealed class Vp6DreMappingService(CoreServiceDbContext db, AccountPlanAcc
             db.Vp6DreMappingItems.AddRange(request.Items.Select(x => new Vp6DreMappingItem
             {
                 Id = Guid.NewGuid(), AccountPlanId = plan, SourceType = x.SourceType, SourceId = x.SourceId,
-                SourceName = validated.Sources[x.SourceId].Name, SourceCode = validated.Sources[x.SourceId].Code,
+                SourceName = validated.Sources[(x.SourceType, x.SourceId)].Name, SourceCode = validated.Sources[(x.SourceType, x.SourceId)].Code,
                 DestinationClassificationId = x.DestinationClassificationId
             }));
             await db.SaveChangesAsync(ct);

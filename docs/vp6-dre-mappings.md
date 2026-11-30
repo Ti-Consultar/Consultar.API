@@ -22,10 +22,11 @@ um publish SQL concorrentes. Não há dados de demonstração inseridos.
   obtidos do servidor externo, nunca chaves de associação.
 - Várias origens podem apontar para o mesmo destino. Há índice único para
   plano + tipo + ID de origem; não há unicidade no destino.
-- Nesta versão são aceitas somente origens `CONTA`, com ID positivo, presentes
-  uma única vez na estrutura consultada, sem filhos nem referências. Grupos,
-  subgrupos, indicadores, agregadores e linhas sem ID não são entradas de importação.
-  Isso evita sobreposição entre ancestrais e descendentes. Não há rateio.
+- São aceitas origens `CONTA`, `GRUPO`, `SUBGRUPO`, `AGREGADOR` e `INDICADOR`,
+  com ID positivo e combinação tipo + ID presente uma única vez na estrutura
+  consultada. Grupos e calculados podem ter filhos e referências e podem ser
+  vinculados junto com seus descendentes. Contas devem ser analíticas, sem filhos
+  nem referências. Linhas sem ID não são aceitas. Não há rateio.
 - Destino precisa ser uma `AccountPlanClassification` do plano e de tipo DRE (3).
   Totalizadores, percentuais e códigos visuais do catálogo não são destinos.
   O ID da classificação de depreciação é selecionado uma única vez; o ajuste
@@ -160,8 +161,8 @@ mas mantém as verificações de permissão, integração habilitada e concorrê
    mappings e GET destinations. Sem integração, mostrar ação de configuração;
    desabilitada, permitir consultar o salvo, mantendo edição bloqueada.
 2. Selecionar versão/visão/período e consultar `/structure` com contas incluídas.
-   Renderizar grupos como navegação e contas analíticas como origens selecionáveis.
-3. Associar uma ou várias contas selecionadas a um destino. Mostrar as origens
+   Renderizar grupos, subgrupos, calculados e contas analíticas como origens selecionáveis.
+3. Associar uma ou várias origens selecionadas a um destino. Mostrar as origens
    agrupadas por destino e permitir remover ou trocar o destino localmente.
 4. Cruzar tipo + ID entre estrutura atual e itens salvos. Sinalizar conta ausente,
    destino indisponível e contexto alterado. Não apagar essas pendências silenciosamente.

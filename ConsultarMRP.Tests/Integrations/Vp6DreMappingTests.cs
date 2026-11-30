@@ -121,8 +121,11 @@ public sealed class Vp6DreMappingTests
     }
 
     [Theory]
-    [InlineData("GRUPO", 1, "InvalidSource")]
-    [InlineData("INDICADOR", 1, "InvalidSource")]
+    [InlineData("DESCONHECIDO", 1, "InvalidSource")]
+    [InlineData("GRUPO", 0, "InvalidSource")]
+    [InlineData("INDICADOR", -1, "InvalidSource")]
+    [InlineData("GRUPO", 999, "SourceNotFound")]
+    [InlineData("INDICADOR", 1, "SourceNotFound")]
     [InlineData("CONTA", 999, "SourceNotFound")]
     public async Task Invalid_selection_cannot_be_saved(string type, long id, string code)
     {
@@ -132,6 +135,54 @@ public sealed class Vp6DreMappingTests
             Request(current, new Vp6DreMappingEntry(type, id, 100)), default));
         Assert.Contains(ex.Validation.Issues, x => x.Code == code);
         Assert.Empty(await f.Db.Vp6DreMappingItems.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Groups_and_calculated_nodes_with_children_and_references_can_share_ids_with_accounts()
+    {
+        using var f = new Fixture();
+        f.Client.Response = new Vp6DreResponse { Meses = [], Linhas = [
+            new Vp6DreLine { Tipo = "GRUPO", Id = 1, Nome = "Group", Codigo = "G",
+                Children = [JsonSerializer.SerializeToElement(new { tipo = "SUBGRUPO", id = 1, nome = "Subgroup", codigo = "S",
+                    children = new[] { new { tipo = "CONTA", id = 1, nome = "Account", codigo = "C" } } })] },
+            new Vp6DreLine { Tipo = "AGREGADOR", Id = 1, Nome = "Aggregate", Codigo = "A",
+                Children = [JsonSerializer.SerializeToElement(1)] },
+            new Vp6DreLine { Tipo = "INDICADOR", Id = 1, Nome = "Indicator", Codigo = "I",
+                Children = [JsonSerializer.SerializeToElement(1)] }
+        ] };
+        var request = Request(await f.Service.GetAsync(20, 7, default),
+            new Vp6DreMappingEntry("GRUPO", 1, 100), new Vp6DreMappingEntry("SUBGRUPO", 1, 100),
+            new Vp6DreMappingEntry("CONTA", 1, 100), new Vp6DreMappingEntry("AGREGADOR", 1, 100),
+            new Vp6DreMappingEntry("INDICADOR", 1, 101));
+        Assert.True((await f.Service.ValidateAsync(20, 7, request, default)).Valid);
+        Assert.Empty(await f.Db.Vp6DreMappingItems.ToArrayAsync());
+        var saved = await f.Service.SaveAsync(20, 7, request, default);
+        Assert.Equal(5, saved.Items.Count);
+        foreach (var (type, name, code) in new[] { ("GRUPO", "Group", "G"), ("SUBGRUPO", "Subgroup", "S"),
+            ("CONTA", "Account", "C"), ("AGREGADOR", "Aggregate", "A"), ("INDICADOR", "Indicator", "I") })
+        {
+            var item = Assert.Single(saved.Items, x => x.SourceType == type);
+            Assert.Equal(name, item.SourceName);
+            Assert.Equal(code, item.SourceCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("GRUPO")]
+    [InlineData("SUBGRUPO")]
+    [InlineData("AGREGADOR")]
+    [InlineData("INDICADOR")]
+    public async Task Groups_and_calculated_nodes_still_require_unique_sources(string type)
+    {
+        using var f = new Fixture();
+        var entry = new Vp6DreMappingEntry(type, 1, 100);
+        var current = await f.Service.GetAsync(20, 7, default);
+        var duplicate = await f.Service.ValidateAsync(20, 7, Request(current, entry, entry), default);
+        Assert.Contains(duplicate.Issues, x => x.Code == "DuplicateSource");
+        f.Client.Response = new Vp6DreResponse { Meses = [], Linhas = [
+            new Vp6DreLine { Tipo = type, Id = 1 }, new Vp6DreLine { Tipo = type, Id = 1 }] };
+        var ambiguous = await f.Service.ValidateAsync(20, 7, Request(current, entry), default);
+        Assert.Contains(ambiguous.Issues, x => x.Code == "AmbiguousSource");
     }
 
     [Fact]

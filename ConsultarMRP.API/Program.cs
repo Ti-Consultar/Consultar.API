@@ -17,6 +17,7 @@ var allowedOrigins = GetRequiredCorsOrigins(builder.Configuration, environmentNa
 
 DependencyInjectionConfig.Configure(builder.Services, builder.Configuration, connectionString);
 builder.Services.AddAccountPlanVp6Integration(builder.Configuration);
+builder.Services.AddScoped<Vp6DreReportService>();
 
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserRepository>();
