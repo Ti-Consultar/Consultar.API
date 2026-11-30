@@ -2,17 +2,22 @@ using Microsoft.OpenApi.Models;
 using _2___Application._4__DependencyInjectionConfig;
 using _2___Application._1_Services.User;
 using _4_InfraData._1_Repositories;
+using _2___Application._1_Services.Integrations.Vp6;
 
 var builder = WebApplication.CreateBuilder(args);
 var environmentName = builder.Environment.EnvironmentName;
 const string CorsPolicyName = "ConfiguredCors";
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().ConfigureApplicationPartManager(manager =>
+    manager.FeatureProviders.Add(new ConsultarMRP.API.Controllers.Vp6DebugFeatureProvider(
+        builder.Environment.IsDevelopment())));
 
 var connectionString = GetRequiredConnectionString(builder);
 var allowedOrigins = GetRequiredCorsOrigins(builder.Configuration, environmentName);
 
 DependencyInjectionConfig.Configure(builder.Services, builder.Configuration, connectionString);
+builder.Services.AddAccountPlanVp6Integration(builder.Configuration);
+builder.Services.AddScoped<Vp6DreReportService>();
 
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserRepository>();
