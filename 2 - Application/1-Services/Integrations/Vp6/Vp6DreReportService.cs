@@ -6,7 +6,7 @@ using _4_InfraData._1_Repositories;
 namespace _2___Application._1_Services.Integrations.Vp6;
 
 public sealed class Vp6DreReportService(Vp6DreMappingService mappings, AccountPlanVp6IntegrationRepository integrations,
-    DreStructureService structures, IVp6Client client, ClassificationService classification)
+    DreStructureService structures, IVp6Client client, ClassificationService classification, DreLayoutProfileService layouts)
 {
     public static void ValidateSource(string source)
     {
@@ -21,7 +21,7 @@ public sealed class Vp6DreReportService(Vp6DreMappingService mappings, AccountPl
             throw new Vp6DreMappingException(400, "InvalidRequest", "Informe plano e ano válidos.");
         var mapping = await mappings.GetAsync(plan, user, ct); // Authorizes before querying VP6.
         Check(mapping);
-        var structure = await structures.GetAsync(plan, user, ct);
+        var structure = await structures.GetDefaultAsync(plan, user, ct);
         var boundIds = structure.Rows.Where(r => r.Source.ClassificationId.HasValue).Select(r => r.Source.ClassificationId!.Value).ToHashSet();
         var warnings = mapping.Items
             .Where(i => !i.DestinationAvailable || !boundIds.Contains(i.DestinationClassificationId))
@@ -48,7 +48,7 @@ public sealed class Vp6DreReportService(Vp6DreMappingService mappings, AccountPl
             actual = DreV2Mapper.Map(new PainelBalancoComparativoResponse {
                 Realizado = await classification.GetDreRealizedLegacyResultAsync(plan, year, ct) }, year);
         var report = DreVp6Composer.Compose(structure, values, actual, year);
-        return new DreV2Response { Data = report.Data, Warnings = warnings };
+        return await layouts.ApplyAsync(plan, new DreV2Response { Data = report.Data, Warnings = warnings }, ct);
     }
 
     private static void Check(Vp6DreMappingDto mapping)

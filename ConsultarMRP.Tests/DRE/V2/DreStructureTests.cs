@@ -95,7 +95,30 @@ public sealed class DreStructureTests
         await Assert.ThrowsAsync<DreV2MappingException>(() => Service(db).GetAsync(20, 7));
     }
 
-    private static DreStructureService Service(CoreServiceDbContext db) => new(db, new AccountPlanAccessRepository(db));
+    [Fact]
+    public async Task Configured_structure_changes_only_presentation_and_keeps_permissions()
+    {
+        using var db = CreateDb();
+        SeedScope(db);
+        SeedStructure(db);
+        await db.SaveChangesAsync();
+        var original = await Service(db).GetAsync(20, 7);
+        var layouts = new DreLayoutProfileService(db, Microsoft.Extensions.Options.Options.Create(new DreLayoutOptions {
+            OtherOperatingResultsV2 = [new() { GroupId = 10, AccountPlanId = 20 }] }));
+        var service = new DreStructureService(db, new AccountPlanAccessRepository(db), layouts);
+        var result = await service.GetAsync(20, 7);
+        var expected = DreOperatingResultsLayout.Apply(original);
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(result));
+        Assert.False(result.Rows.Single(r => r.Code == DreOperatingResultsLayout.GroupCode).CanMap);
+        foreach (var old in original.Rows)
+            Assert.Equal(JsonSerializer.Serialize(old.Source), JsonSerializer.Serialize(result.Rows.Single(r => r.Code == old.Code).Source));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.GetAsync(20, 999));
+        Assert.Equal(JsonSerializer.Serialize(original), JsonSerializer.Serialize(await Service(db).GetAsync(20, 7)));
+        Assert.False(db.ChangeTracker.HasChanges());
+    }
+
+    private static DreStructureService Service(CoreServiceDbContext db) => new(db, new AccountPlanAccessRepository(db),
+        new DreLayoutProfileService(db, Microsoft.Extensions.Options.Options.Create(new DreLayoutOptions())));
     private static CoreServiceDbContext CreateDb() => new(new DbContextOptionsBuilder<CoreServiceDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 

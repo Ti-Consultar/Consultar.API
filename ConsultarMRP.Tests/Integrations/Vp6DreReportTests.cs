@@ -272,6 +272,39 @@ public sealed class Vp6DreReportTests
         Assert.False(f.Db.ChangeTracker.HasChanges());
     }
 
+    [Fact]
+    public async Task Opted_in_vp6_service_applies_layout_and_preserves_unknown_balances()
+    {
+        using var f = new ServiceFixture(true);
+        await f.Configure();
+        var result = await f.Report.GetAsync(20, 2026, 7, "vp6-full", default);
+        var group = Assert.Single(result.Data.Rows, r => r.Code == DreOperatingResultsLayout.GroupCode);
+        Assert.Null(group.Values["orcado"]["2026-01"]);
+        Assert.Equal(3, result.Data.Rows.Count(r => r.ParentCode == group.Code));
+        Assert.False(f.Db.ChangeTracker.HasChanges());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Profile_preserves_vp6_full_and_mixed_calculations(bool mixed)
+    {
+        var structure = Structure();
+        var ids = structure.Rows.Where(r => r.Source.ClassificationId.HasValue).Select(r => r.Source.ClassificationId!.Value).Distinct().ToArray();
+        var other = structure.Rows.Single(r => r.Code == "OTHER_OPERATING_RESULTS").Source.ClassificationId!.Value;
+        var sales = structure.Rows.Single(r => r.Code == "PRODUCT_SALES").Source.ClassificationId!.Value;
+        var lines = ids.Select(id => Line(id, id == sales ? 100m : id == other ? -10m : 0m,
+            id == sales ? 120m : id == other ? -20m : 0m)).ToList();
+        var values = new Vp6DreValues(new() { Meses = ["2026-01"], Linhas = lines },
+            ids.Select(id => Mapping("CONTA", id, id)).ToArray(), 2026);
+        var full = DreVp6Composer.Compose(structure, values, null, 2026);
+        var original = mixed ? DreVp6Composer.Compose(structure, values, full, 2026) : full;
+        var result = DreOperatingResultsLayout.Apply(original);
+        foreach (var row in original.Data.Rows)
+            Assert.Equal(JsonSerializer.Serialize(row.Values), JsonSerializer.Serialize(result.Data.Rows.Single(r => r.Code == row.Code).Values));
+        Assert.Equal(-20m, result.Data.Rows.Single(r => r.Code == DreOperatingResultsLayout.GroupCode).Values["rolling"]["annual-rolling"]);
+    }
+
     private sealed class ServiceFixture : IDisposable
     {
         public CoreServiceDbContext Db { get; } = new(new DbContextOptionsBuilder<CoreServiceDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -279,7 +312,7 @@ public sealed class Vp6DreReportTests
         public Vp6DreMappingService Mappings { get; }
         public Vp6DreReportService Report { get; }
         private readonly int destination;
-        public ServiceFixture()
+        public ServiceFixture(bool enableLayout = false)
         {
             Db.Groups.Add(new GroupModel { Id = 10, Name = "Group", BusinessEntityId = 1 });
             Db.Companies.Add(new CompanyModel { Id = 20, Name = "Company", GroupId = 10, BusinessEntityId = 1 });
@@ -301,7 +334,9 @@ public sealed class Vp6DreReportTests
             var repository = new AccountPlanVp6IntegrationRepository(Db);
             var access = new AccountPlanAccessRepository(Db);
             Mappings = new(Db, access, new Vp6DreStructureService(repository, Client), TimeProvider.System);
-            Report = new(Mappings, repository, new DreStructureService(Db, access), Client, null!);
+            var layouts = new DreLayoutProfileService(Db, Microsoft.Extensions.Options.Options.Create(new DreLayoutOptions {
+                OtherOperatingResultsV2 = enableLayout ? [new() { GroupId = 10, AccountPlanId = 20 }] : [] }));
+            Report = new(Mappings, repository, new DreStructureService(Db, access, layouts), Client, null!, layouts);
         }
         public async Task Configure()
         {

@@ -11,9 +11,16 @@ public sealed record DreStructureRowDto(string Code, string Name, string RowType
     int DisplayOrder, int Level, string? ParentCode, bool CanMap, DreRowSourceDto Source);
 public sealed record DreStructureDto(int AccountPlanId, IReadOnlyList<DreStructureRowDto> Rows);
 
-public sealed class DreStructureService(CoreServiceDbContext context, AccountPlanAccessRepository access)
+public sealed class DreStructureService(CoreServiceDbContext context, AccountPlanAccessRepository access, DreLayoutProfileService layouts)
 {
     public async Task<DreStructureDto> GetAsync(int accountPlanId, int userId, CancellationToken ct = default)
+    {
+        var structure = await GetDefaultAsync(accountPlanId, userId, ct);
+        return await layouts.IsEnabledAsync(accountPlanId, ct) ? DreOperatingResultsLayout.Apply(structure) : structure;
+    }
+
+    // Financial composers must use the original hierarchy; presentation is applied only after calculation.
+    internal async Task<DreStructureDto> GetDefaultAsync(int accountPlanId, int userId, CancellationToken ct = default)
     {
         if (accountPlanId <= 0) throw new ArgumentException("accountPlanId deve ser maior que zero.");
         if (userId <= 0 || await access.GetAccessAsync(accountPlanId, userId, ct) == AccountPlanAccess.None)

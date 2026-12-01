@@ -109,6 +109,8 @@ namespace _2___Application._4__DependencyInjectionConfig
               services.AddScoped<ClassificationService>();
               services.AddScoped<AccountingPanelV2Service>();
               services.AddScoped<DreV2Service>();
+              services.Configure<DreLayoutOptions>(configuration.GetSection(DreLayoutOptions.SectionName));
+              services.AddScoped<DreLayoutProfileService>();
               services.AddScoped<DreStructureService>();
               services.AddScoped<AccountPlanAccessRepository>();
               services.AddScoped<BreakEvenCalculator>();
