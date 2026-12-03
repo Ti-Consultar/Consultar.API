@@ -42,6 +42,8 @@ public static class DreOperatingResultsLayout
 
     private static DreStructureRowDto Adjust(DreStructureRowDto row) => row.Code switch
     {
+        "COST_OF_SERVICES" => row with { Name = "(-) Custos Operacionais" },
+        "VARIABLE_EXPENSES" => row with { Name = "(-) Despesas Variáveis" },
         "OTHER_OPERATING_RESULTS" => row with { ParentCode = GroupCode, Level = 1, DisplayOrder = 242 },
         "CAPITAL_GAINS_AND_LOSSES" => row with { ParentCode = GroupCode, Level = 1, DisplayOrder = 244 },
         "OTHER_NON_OPERATING_INCOME" => row with { ParentCode = GroupCode, Level = 1, DisplayOrder = 246,

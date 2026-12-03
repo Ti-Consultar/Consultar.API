@@ -28,6 +28,10 @@ public sealed class DreLayoutProfileTests
         var before = JsonSerializer.Serialize(report);
         var result = await service.ApplyAsync(plan, report);
         Assert.Equal(enabled, result.Data.Rows.Any(r => r.Code == DreOperatingResultsLayout.GroupCode));
+        Assert.Equal(enabled ? "(-) Custos Operacionais" : "Custos Operacionais",
+            result.Data.Rows.Single(r => r.Code == "COST_OF_SERVICES").Name);
+        Assert.Equal(enabled ? "(-) Despesas Variáveis" : "Despesas Variáveis",
+            result.Data.Rows.Single(r => r.Code == "VARIABLE_EXPENSES").Name);
         Assert.Equal(before, JsonSerializer.Serialize(report));
         if (!enabled) Assert.Same(report, result);
         Assert.False(db.ChangeTracker.HasChanges());

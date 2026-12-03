@@ -21,17 +21,17 @@ public sealed class Vp6Client(Vp6Transport transport, Vp6TokenCoordinator tokens
         await GetAsync<List<Vp6Organization>>(Resolve("clients/org-list/"), null, cancellationToken);
 
     public async Task<IReadOnlyList<Vp6Version>> GetVersionsAsync(string schema, CancellationToken cancellationToken = default) =>
-        await GetAsync<List<Vp6Version>>(Resolve("planejamento/plan_versao/"), RequireSchema(schema), cancellationToken);
+        await GetAsync<List<Vp6Version>>(Resolve("planejamento/versao/"), RequireSchema(schema), cancellationToken);
 
     public Task<IReadOnlyList<Vp6Branch>> GetBranchesAsync(string schema, CancellationToken cancellationToken = default) =>
-        GetPagesAsync<Vp6Branch>("planejamento/plan_filial/", RequireSchema(schema), cancellationToken);
+        GetPagesAsync<Vp6Branch>("planejamento/filial/", RequireSchema(schema), cancellationToken);
 
     public async Task<Vp6BranchPage> GetBranchesPageAsync(string schema, int page = 1, int pageSize = 1000, CancellationToken cancellationToken = default)
     {
         RequireSchema(schema);
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
-        var uri = Resolve(FormattableString.Invariant($"planejamento/plan_filial/?page={page}&page_size={pageSize}"));
+        var uri = Resolve(FormattableString.Invariant($"planejamento/filial/?page={page}&page_size={pageSize}"));
         var result = await GetAsync<Vp6Page<Vp6Branch>>(uri, schema, cancellationToken);
         if (result.Results is null || result.Count < 0 || result.TotalPages < 0 || result.Results.Any(x => x is null))
             throw new Vp6Exception(Vp6Error.InvalidResponse);
@@ -50,7 +50,7 @@ public sealed class Vp6Client(Vp6Transport transport, Vp6TokenCoordinator tokens
     }
 
     public Task<IReadOnlyList<Vp6CostCenter>> GetCostCentersAsync(string schema, CancellationToken cancellationToken = default) =>
-        GetPagesAsync<Vp6CostCenter>("planejamento/plan_centro_custo/", RequireSchema(schema), cancellationToken);
+        GetPagesAsync<Vp6CostCenter>("planejamento/centro-custo/", RequireSchema(schema), cancellationToken);
 
     public Task<Vp6DreResponse> GetDreAsync(string schema, Vp6DreQuery query, CancellationToken cancellationToken = default)
     {

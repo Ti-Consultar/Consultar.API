@@ -108,6 +108,8 @@ public sealed class DreStructureTests
         var service = new DreStructureService(db, new AccountPlanAccessRepository(db), layouts);
         var result = await service.GetAsync(20, 7);
         var expected = DreOperatingResultsLayout.Apply(original);
+        Assert.Equal("(-) Custos Operacionais", result.Rows.Single(r => r.Code == "COST_OF_SERVICES").Name);
+        Assert.Equal("(-) Despesas Variáveis", result.Rows.Single(r => r.Code == "VARIABLE_EXPENSES").Name);
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(result));
         Assert.False(result.Rows.Single(r => r.Code == DreOperatingResultsLayout.GroupCode).CanMap);
         foreach (var old in original.Rows)

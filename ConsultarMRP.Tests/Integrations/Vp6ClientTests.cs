@@ -57,7 +57,7 @@ public sealed class Vp6ClientTests
             results = new[] { new { id = 4, nome = "FILIAL", codigo = "2", marca = "JEEP", nome_dealernet = "", ativo_integracao = true, label = "2 - FILIAL" } } });
         var result = await f.Client.GetBranchesPageAsync("alpha", 2, 1);
         var request = Assert.Single(f.Requests, x => x.Method == "GET");
-        Assert.Equal("/api/planejamento/plan_filial/", request.Uri.AbsolutePath);
+        Assert.Equal("/api/planejamento/filial/", request.Uri.AbsolutePath);
         Assert.Equal("?page=2&page_size=1", request.Uri.Query);
         Assert.Equal("alpha", request.Schema);
         Assert.Equal(6, result.Count);
@@ -75,7 +75,7 @@ public sealed class Vp6ClientTests
     }
 
     [Theory]
-    [InlineData("https://external.test/api/planejamento/plan_filial/?page=2")]
+    [InlineData("https://external.test/api/planejamento/filial/?page=2")]
     [InlineData("/api/login/")]
     public async Task Branch_page_rejects_unsafe_links(string next)
     {
@@ -202,6 +202,11 @@ public sealed class Vp6ClientTests
         using var fixture = new Fixture();
         await Task.WhenAll(Enumerable.Range(0, 20).Select(i => fixture.Client.GetVersionsAsync("schema_" + i)));
         Assert.Equal(20, fixture.Requests.Where(x => x.Method == "GET").Select(x => x.Schema).Distinct().Count());
+        Assert.All(fixture.Requests.Where(x => x.Method == "GET"), request =>
+        {
+            Assert.Equal("/api/planejamento/versao/", request.Uri.AbsolutePath);
+            Assert.Equal(string.Empty, request.Uri.Query);
+        });
         await Assert.ThrowsAsync<ArgumentException>(() => fixture.Client.GetVersionsAsync(" "));
         Assert.DoesNotContain(fixture.Requests, r => r.Schema == "public");
     }
@@ -217,14 +222,23 @@ public sealed class Vp6ClientTests
             : Fixture.Json(new { count = 2, next = (string?)null, results = new[] { new { id = 2, codigo = "02" } } });
         if (costCenters) Assert.Equal(2, (await fixture.Client.GetCostCentersAsync("company")).Count);
         else Assert.Equal(2, (await fixture.Client.GetBranchesAsync("company")).Count);
+        var requests = fixture.Requests.Where(x => x.Method == "GET").ToArray();
+        Assert.Equal(2, requests.Length);
+        Assert.All(requests, request =>
+        {
+            Assert.Equal(costCenters ? "/api/planejamento/centro-custo/" : "/api/planejamento/filial/", request.Uri.AbsolutePath);
+            Assert.Equal("company", request.Schema);
+        });
+        Assert.Contains(requests, request => request.Uri.Query == "?page=1&page_size=1000");
+        Assert.Contains(requests, request => request.Uri.Query == "?page=2&page_size=1000");
     }
 
     [Theory]
-    [InlineData("https://evil.test/api/planejamento/plan_filial/?page=2")]
+    [InlineData("https://evil.test/api/planejamento/filial/?page=2")]
     [InlineData("https://vp6.test/outside?page=2")]
     [InlineData("https://vp6.test/api/login/")]
     [InlineData("?page=1&page_size=1000")]
-    [InlineData("https://user@vp6.test/api/planejamento/plan_filial/?page=2")]
+    [InlineData("https://user@vp6.test/api/planejamento/filial/?page=2")]
     public async Task Unsafe_or_cyclic_next_is_rejected_before_request(string next)
     {
         using var fixture = new Fixture();
