@@ -20,7 +20,8 @@ public sealed class DreStructureService(CoreServiceDbContext context, AccountPla
     }
 
     // Financial composers must use the original hierarchy; presentation is applied only after calculation.
-    internal async Task<DreStructureDto> GetDefaultAsync(int accountPlanId, int userId, CancellationToken ct = default)
+    internal async Task<DreStructureDto> GetDefaultAsync(int accountPlanId, int userId, CancellationToken ct = default,
+        IReadOnlySet<int>? mappedDestinations = null)
     {
         if (accountPlanId <= 0) throw new ArgumentException("accountPlanId deve ser maior que zero.");
         if (userId <= 0 || await access.GetAccessAsync(accountPlanId, userId, ct) == AccountPlanAccess.None)
@@ -58,7 +59,7 @@ public sealed class DreStructureService(CoreServiceDbContext context, AccountPla
         if (operating is not null && addback is not null && !operating.Classifications.Any(c => c.Name == depreciation.LegacySourceName))
             operating.Classifications.Add(addback);
 
-        var rows = DreV2Mapper.BindStructure(totalizers).OrderBy(b => b.Definition.DisplayOrder)
+        var rows = DreV2Mapper.BindStructure(totalizers, mappedDestinations)
             .Select(b => new DreStructureRowDto(b.Definition.Code, b.Definition.Name, b.Definition.RowType,
                 b.Definition.ValueType, b.Definition.DisplayOrder, b.Definition.Level, b.Definition.ParentCode,
                 b.ClassificationId.HasValue && b.Definition.RowType != "adjustment",

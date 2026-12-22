@@ -38,6 +38,8 @@ public static class DreVp6Composer
             Values = new() { ["orcado"] = new(), ["realizado"] = new(), ["variacao"] = new(), ["rolling"] = new() }
         }).ToArray();
         var byCode = rows.ToDictionary(r => r.Code);
+        var mapped = rows.Where(r => r.Source.ClassificationId is int id && external.IsMapped(id))
+            .Select(r => r.Code).ToHashSet();
         foreach (var month in months)
         {
             foreach (var scenario in new[] { "orcado", "realizado" })
@@ -53,7 +55,7 @@ public static class DreVp6Composer
                     var value = external.Get(row.Source.ClassificationId!.Value, month, scenario == "orcado" ? "_plan" : "_real");
                     row.Values[scenario][month] = row.Code == "EBITDA_DEPRECIATION_ADDBACK" ? -value : value;
                 }
-                Calculate(byCode, scenario, month);
+                Calculate(byCode, mapped, scenario, month);
             }
             Variation(rows, month);
         }
@@ -89,32 +91,36 @@ public static class DreVp6Composer
     private static decimal? Value(DreRowDto? row, string scenario, string period) =>
         row?.Values.GetValueOrDefault(scenario)?.GetValueOrDefault(period);
 
-    // Missing classifications are unknown, never implicitly zero. Absent optional catalog rows are zero.
+    // Missing values in a mapped component or period must propagate through the calculation.
     private static decimal? Sum(IEnumerable<decimal?> values)
     {
         var items = values.ToArray();
         return items.Length == 0 || items.Any(v => !v.HasValue) ? null : items.Sum(v => v!.Value);
     }
 
-    private static void Calculate(Dictionary<string, DreRowDto> rows, string scenario, string period)
+    private static void Calculate(Dictionary<string, DreRowDto> rows, IReadOnlySet<string> mapped, string scenario, string period)
     {
-        decimal? Get(string code) => rows.TryGetValue(code, out var row) ? Value(row, scenario, period) : 0m;
+        // Unmapped rows stay blank. Only configured inputs participate in formulas.
+        decimal? Get(string code) => mapped.Contains(code) ? Value(rows[code], scenario, period) : 0m;
         void Set(string code, decimal? value) { if (rows.TryGetValue(code, out var row)) row.Values[scenario][period] = value; }
-        foreach (var code in new[] { "GROSS_REVENUE", "GROSS_REVENUE_DEDUCTIONS", "OTHER_RESULTS" })
-            Set(code, Sum(rows.Values.Where(r => r.ParentCode == code && r.Source.ClassificationId.HasValue)
-                .Select(r => Value(r, scenario, period))));
-        Set("NET_REVENUE", Get("GROSS_REVENUE") + Get("GROSS_REVENUE_DEDUCTIONS"));
-        Set("GROSS_PROFIT", Get("NET_REVENUE") + Get("COST_OF_GOODS") + Get("COST_OF_SERVICES") + Get("VARIABLE_COSTS"));
-        Set("CONTRIBUTION_MARGIN", Get("GROSS_PROFIT") + Get("VARIABLE_EXPENSES"));
-        Set("OPERATING_EXPENSES", Sum(rows.Values.Where(r => r.ParentCode == "OPERATING_EXPENSES" && r.Code != "OTHER_OPERATING_RESULTS")
-            .Select(r => Value(r, scenario, period))));
-        Set("OPERATING_PROFIT", Get("CONTRIBUTION_MARGIN") + Get("OPERATING_EXPENSES") + Get("OTHER_OPERATING_RESULTS"));
-        Set("EBIT", Get("OPERATING_PROFIT") + Get("OTHER_NON_OPERATING_INCOME") + Get("CAPITAL_GAINS_AND_LOSSES") + Get("OTHER_RESULTS"));
-        Set("FINANCIAL_RESULT", Get("FINANCIAL_INCOME") + Get("FINANCIAL_EXPENSES"));
-        Set("EBT", Get("EBIT") + Get("FINANCIAL_RESULT"));
-        Set("NET_INCOME", Get("EBT") + Get("CSLL_PROVISION") + Get("IRPJ_PROVISION"));
-        Set("EBITDA", Get("EBIT") + Get("EBITDA_DEPRECIATION_ADDBACK"));
-        Set("NOPAT", Get("EBIT") + Get("CSLL_PROVISION") + Get("IRPJ_PROVISION"));
+        decimal? Section(string code)
+        {
+            var inputs = rows.Values.Where(r => r.ParentCode == code && mapped.Contains(r.Code)
+                && r.Code != "OTHER_OPERATING_RESULTS").Select(r => Value(r, scenario, period)).ToArray();
+            var total = Sum(inputs);
+            Set(code, total);
+            return inputs.Length == 0 && code != "GROSS_REVENUE" ? 0m : total;
+        }
+        decimal? Subtotal(string code) => Value(rows.GetValueOrDefault(code), scenario, period);
+        Set("NET_REVENUE", Section("GROSS_REVENUE") + Section("GROSS_REVENUE_DEDUCTIONS"));
+        Set("GROSS_PROFIT", Subtotal("NET_REVENUE") + Get("COST_OF_GOODS") + Get("COST_OF_SERVICES") + Get("VARIABLE_COSTS"));
+        Set("CONTRIBUTION_MARGIN", Subtotal("GROSS_PROFIT") + Get("VARIABLE_EXPENSES"));
+        Set("OPERATING_PROFIT", Subtotal("CONTRIBUTION_MARGIN") + Section("OPERATING_EXPENSES") + Get("OTHER_OPERATING_RESULTS"));
+        Set("EBIT", Subtotal("OPERATING_PROFIT") + Get("OTHER_NON_OPERATING_INCOME") + Get("CAPITAL_GAINS_AND_LOSSES") + Section("OTHER_RESULTS"));
+        Set("EBT", Subtotal("EBIT") + Section("FINANCIAL_RESULT"));
+        Set("NET_INCOME", Subtotal("EBT") + Get("CSLL_PROVISION") + Get("IRPJ_PROVISION"));
+        Set("EBITDA", Subtotal("EBIT") + Get("EBITDA_DEPRECIATION_ADDBACK"));
+        Set("NOPAT", Subtotal("EBIT") + Get("CSLL_PROVISION") + Get("IRPJ_PROVISION"));
         Percentages(rows, scenario, period);
     }
 

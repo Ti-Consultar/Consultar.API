@@ -1,4 +1,5 @@
 using System.Text.Json;
+using _2___Application._1_Services;
 using _2___Application._1_Services.DRE.V2;
 using _2___Application._1_Services.Integrations.Vp6;
 using _2___Application._2_Dto_s.DRE.V2;
@@ -272,6 +273,42 @@ public sealed class Vp6DreReportTests
         Assert.False(f.Db.ChangeTracker.HasChanges());
     }
 
+    [Theory]
+    [InlineData(120, 100)]
+    [InlineData(null, null)]
+    public async Task Custom_revenue_rolls_up_only_mapped_accounts_and_preserves_missing_actuals(int? actual, int? net)
+    {
+        using var f = new ServiceFixture();
+        await f.Configure();
+        var parent = await f.Db.TotalizerClassification.SingleAsync(t => t.Name == "Receita Operacional Bruta");
+        f.Db.AccountPlanClassification.Add(new AccountPlanClassification {
+            Id = 12203, AccountPlanId = 20, Name = "Veículos Novos", TotalizerClassificationId = parent.Id,
+            TypeClassification = ETypeClassification.DRE });
+        var taxes = await f.Db.AccountPlanClassification.SingleAsync(c => c.Name == "(-) Impostos e Contribuições");
+        var mapping = await f.Db.Vp6DreMappingItems.SingleAsync();
+        mapping.DestinationClassificationId = taxes.Id;
+        f.Db.Vp6DreMappingItems.Add(new Vp6DreMappingItem {
+            Id = Guid.NewGuid(), AccountPlanId = 20, SourceType = "SUBGRUPO", SourceId = 28,
+            DestinationClassificationId = 12203 });
+        await f.Db.SaveChangesAsync();
+        f.Client.Lines = [Line(1, -10, -20), new Vp6DreLine {
+            Tipo = "SUBGRUPO", Id = 28, Fields = Line(28, 100, actual).Fields }];
+
+        var result = await f.Report.GetAsync(20, 2026, 7, "vp6-full", default);
+        Assert.Empty(result.Warnings);
+        var rows = result.Data.Rows.ToDictionary(r => r.Code);
+        var vehicles = rows["CLASSIFICATION_12203"];
+        Assert.Equal("GROSS_REVENUE", vehicles.ParentCode);
+        Assert.Equal("Veículos Novos", vehicles.Name);
+        Assert.Equal((decimal?)actual, vehicles.Values["realizado"]["2026-01"]);
+        Assert.Null(rows["PRODUCT_SALES"].Values["realizado"]["2026-01"]);
+        Assert.Equal(90m, rows["NET_INCOME"].Values["orcado"]["2026-01"]);
+        Assert.Equal((decimal?)net, rows["NET_REVENUE"].Values["realizado"]["2026-01"]);
+        Assert.Equal((decimal?)net, rows["NET_INCOME"].Values["realizado"]["accumulated"]);
+        Assert.Equal((decimal?)net, rows["NET_INCOME"].Values["rolling"]["annual-rolling"]);
+        Assert.Equal((decimal?)net - 90m, rows["NET_INCOME"].Values["variacao"]["2026-01"]);
+    }
+
     [Fact]
     public async Task Opted_in_vp6_service_applies_layout_and_preserves_unknown_balances()
     {
@@ -305,12 +342,52 @@ public sealed class Vp6DreReportTests
         Assert.Equal(-20m, result.Data.Rows.Single(r => r.Code == DreOperatingResultsLayout.GroupCode).Values["rolling"]["annual-rolling"]);
     }
 
+    [Fact]
+    public async Task Mrp_and_mixed_use_the_same_custom_account_and_distinguish_unmatched_from_zero()
+    {
+        using var f = new ServiceFixture();
+        await f.Configure();
+        var parent = await f.Db.TotalizerClassification.SingleAsync(t => t.Name == "Receita Operacional Bruta");
+        f.Db.AccountPlanClassification.Add(new AccountPlanClassification {
+            Id = 12203, AccountPlanId = 20, Name = "Veículos Novos", TotalizerClassificationId = parent.Id,
+            TypeClassification = ETypeClassification.DRE });
+        (await f.Db.Vp6DreMappingItems.SingleAsync()).DestinationClassificationId = 12203;
+        const string code = "3.1.1.001";
+        var entry = new BalanceteDataModel { Name = "Veículos", CostCenter = code, Credit = 170, Debit = 20 };
+        f.Db.Balancete.Add(new BalanceteModel { AccountPlansId = 20, DateMonth = (EMonth)1,
+            DateYear = 2026, BalancetesData = [entry] });
+        await f.Db.SaveChangesAsync();
+        Task<DreV2Response> Mixed() => f.Report.GetAsync(20, 2026, 7, "vp6-budget", default);
+        Task<DreV2Response> Local() => f.Mrp.GetAsync(20, 2026, default);
+        foreach (var report in new[] { await Local(), await Mixed() })
+            Assert.Equal("MrpDreNoMatchedAccounts", Assert.Single(report.Warnings).Code);
+
+        f.Db.BalanceteDataAccountPlanClassification.Add(new() { AccountPlanClassificationId = 12203, CostCenter = code });
+        await f.Db.SaveChangesAsync();
+        var mixed = await Mixed();
+        foreach (var report in new[] { await Local(), mixed })
+        {
+            Assert.Empty(report.Warnings);
+            var rows = report.Data.Rows.ToDictionary(r => r.Code);
+            var vehicles = rows["CLASSIFICATION_12203"];
+            Assert.Equal(150m, vehicles.Values["realizado"]["2026-01"]);
+            Assert.Single(vehicles.Details.Data!["realizado"]["2026-01"]);
+            Assert.Equal(150m, rows["GROSS_REVENUE"].Values["realizado"]["accumulated"]);
+            Assert.Equal(150m, rows["NET_INCOME"].Values["realizado"]["2026-01"]);
+        }
+        Assert.Equal(50m, mixed.Data.Rows.Single(r => r.Code == "CLASSIFICATION_12203").Values["variacao"]["2026-01"]);
+        entry.Credit = entry.Debit;
+        await f.Db.SaveChangesAsync();
+        Assert.Empty((await Local()).Warnings);
+    }
+
     private sealed class ServiceFixture : IDisposable
     {
         public CoreServiceDbContext Db { get; } = new(new DbContextOptionsBuilder<CoreServiceDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         public FakeClient Client { get; } = new();
         public Vp6DreMappingService Mappings { get; }
         public Vp6DreReportService Report { get; }
+        public DreV2Service Mrp { get; }
         private readonly int destination;
         public ServiceFixture(bool enableLayout = false)
         {
@@ -336,7 +413,10 @@ public sealed class Vp6DreReportTests
             Mappings = new(Db, access, new Vp6DreStructureService(repository, Client), TimeProvider.System);
             var layouts = new DreLayoutProfileService(Db, Microsoft.Extensions.Options.Options.Create(new DreLayoutOptions {
                 OtherOperatingResultsV2 = enableLayout ? [new() { GroupId = 10, AccountPlanId = 20 }] : [] }));
-            Report = new(Mappings, repository, new DreStructureService(Db, access, layouts), Client, null!, layouts);
+            var classification = new ClassificationService(null!, null!, new(Db), null!, new(Db), new(Db),
+                new(Db), null!, null!, null!, null!, null!, new(Db), new(Db), null!);
+            Mrp = new(classification, layouts);
+            Report = new(Mappings, repository, new DreStructureService(Db, access, layouts), Client, classification, layouts);
         }
         public async Task Configure()
         {
@@ -354,12 +434,13 @@ public sealed class Vp6DreReportTests
         public Vp6DreQuery? Query { get; private set; }
         public Func<Task>? OnDre { get; set; }
         public Exception? Failure { get; set; }
+        public List<Vp6DreLine> Lines { get; set; } = [Line(1, 100, 120)];
         public async Task<Vp6DreResponse> GetDreAsync(string schema, Vp6DreQuery query, CancellationToken cancellationToken = default)
         {
             Calls++; Schema = schema; Query = query;
             if (Failure is not null) throw Failure;
             if (OnDre is not null) await OnDre();
-            return new() { Meses = ["2026-01"], Linhas = [Line(1, 100, 120)] };
+            return new() { Meses = ["2026-01"], Linhas = Lines };
         }
         public Task<IReadOnlyList<Vp6Organization>> GetOrganizationsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<Vp6Version>> GetVersionsAsync(string schema, CancellationToken cancellationToken = default) => throw new NotSupportedException();

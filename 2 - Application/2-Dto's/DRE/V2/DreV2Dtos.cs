@@ -8,7 +8,7 @@ public sealed class DreV2Response
     public IReadOnlyList<DreV2WarningDto> Warnings { get; init; } = Array.Empty<DreV2WarningDto>();
 }
 
-public sealed record DreV2WarningDto(string Code, string Message, int DestinationClassificationId);
+public sealed record DreV2WarningDto(string Code, string Message, int? DestinationClassificationId);
 
 public sealed class DreV2DataDto
 {

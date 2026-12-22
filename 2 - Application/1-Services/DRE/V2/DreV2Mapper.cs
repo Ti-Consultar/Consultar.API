@@ -66,6 +66,7 @@ public static class DreV2Mapper
 
         return new DreV2Response
         {
+            Warnings = ActualWarnings(legacy.Realizado),
             Data = new DreV2DataDto
             {
                 Periods = periods,
@@ -73,6 +74,17 @@ public static class DreV2Mapper
                 Rows = rows
             }
         };
+    }
+
+    private static IReadOnlyList<DreV2WarningDto> ActualWarnings(PainelBalancoContabilRespone? actual)
+    {
+        var months = actual?.Months?.Where(m => m.DateMonth is >= 1 and <= 12).ToArray();
+        if (months is not { Length: > 0 }) return [];
+        var unmatched = months.Where(m => m.Totalizer is { Count: > 0 } && !m.Totalizer.Any(t =>
+            t.TotalValue != 0 || t.Classifications?.Any(c => c.Datas is { Count: > 0 } || c.Value != 0) == true))
+            .Select(m => m.DateMonth).ToArray();
+        return unmatched.Length == 0 ? [] : [new("MrpDreNoMatchedAccounts",
+            $"Nenhuma conta do balancete correspondeu às classificações da DRE nos meses {string.Join(", ", unmatched)}. Revise os vínculos do plano no MRP antes de interpretar os zeros.", null)];
     }
 
     public static DreRowDetailsV2Response MapDetails(
@@ -124,7 +136,8 @@ public static class DreV2Mapper
     }
 
     /// <summary>Binds the same report catalog using only persisted structural metadata.</summary>
-    public static IReadOnlyList<DreBoundRowDefinition> BindStructure(IReadOnlyList<TotalizerParentRespone> structureTotalizers)
+    public static IReadOnlyList<DreBoundRowDefinition> BindStructure(IReadOnlyList<TotalizerParentRespone> structureTotalizers,
+        IReadOnlySet<int>? mappedDestinations = null)
     {
         if (structureTotalizers.Count == 0) return Array.Empty<DreBoundRowDefinition>();
         var totalizersByName = structureTotalizers
@@ -189,7 +202,24 @@ public static class DreV2Mapper
                 match.Parent.Id));
         }
 
-        return result;
+        // MRP and VP6 must use the same row code for plan-specific classifications.
+        var known = result.Select(b => b.ClassificationId).ToHashSet();
+        foreach (var section in result.Where(b => b.Definition.RowType == "section").ToArray())
+        {
+            var parent = section.Definition;
+            var totalizer = totalizersByName[parent.LegacySourceName][0];
+            var order = parent.DisplayOrder;
+            var lastOrder = DreRowCatalog.All.First(d => d.DisplayOrder > order).DisplayOrder - 1;
+            foreach (var item in (totalizer.Classifications ?? []).OrderBy(c => c.TypeOrder).ThenBy(c => c.Id))
+            {
+                if (mappedDestinations?.Contains(item.Id) == false || !known.Add(item.Id)) continue;
+                var definition = new DreRowDefinition($"CLASSIFICATION_{item.Id}", item.Name, "classification",
+                    "currency", Math.Min(++order, lastOrder), parent.Level + 1, parent.Code,
+                    DreRowCatalog.Classification, item.Name, totalizer.Name, false);
+                result.Add(new(definition, null, item.Id, totalizer.Id));
+            }
+        }
+        return result.OrderBy(b => b.Definition.DisplayOrder).ToArray();
     }
 
     private static DreV2MappingException MissingSource(

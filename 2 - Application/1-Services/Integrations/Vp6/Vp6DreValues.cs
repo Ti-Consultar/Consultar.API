@@ -8,12 +8,12 @@ public sealed class Vp6DreValues
 {
     private readonly Dictionary<(string, long), Vp6DreLine> lines = new();
     private readonly Dictionary<(string, long), HashSet<(string, long)>> edges = new();
-    private readonly IReadOnlyList<Vp6DreMappingItemDto> mappings;
+    private readonly ILookup<int, Vp6DreMappingItemDto> mappings;
     public IReadOnlyList<string> Months { get; }
 
     public Vp6DreValues(Vp6DreResponse response, IReadOnlyList<Vp6DreMappingItemDto> mappings, int year)
     {
-        this.mappings = mappings;
+        this.mappings = mappings.ToLookup(m => m.DestinationClassificationId);
         if (response?.Meses is null || response.Linhas is null)
             throw new Vp6Exception(Vp6Error.InvalidResponse);
         if (response.Meses.Any(m => !DateOnly.TryParseExact(m, "yyyy-MM", CultureInfo.InvariantCulture,
@@ -90,12 +90,13 @@ public sealed class Vp6DreValues
     public bool HasScenario(string month, string suffix) => lines.Values.Any(l =>
         l.Fields.TryGetValue(month + suffix, out var value) && value.ValueKind != JsonValueKind.Null);
 
+    public bool IsMapped(int classificationId) => mappings.Contains(classificationId);
+
     public decimal? Get(int classificationId, string month, string suffix)
     {
-        var sources = mappings.Where(m => m.DestinationClassificationId == classificationId).ToArray();
-        if (sources.Length == 0) return null;
+        if (!IsMapped(classificationId)) return null;
         decimal total = 0;
-        foreach (var source in sources)
+        foreach (var source in mappings[classificationId])
         {
             var line = lines[(source.SourceType, source.SourceId)];
             if (!line.Fields.TryGetValue(month + suffix, out var value) || value.ValueKind == JsonValueKind.Null) return null;

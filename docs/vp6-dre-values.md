@@ -40,9 +40,19 @@ receitas, deduções, custos, resultado operacional, financeiro, impostos, EBITD
 e NOPAT. O ajuste do EBITDA inverte a classificação de depreciação uma única vez.
 Sinais dos demais valores VP6 são preservados.
 
-Um total que depende de uma classificação sem valor fica `null`, evitando
-apresentar um resultado incompleto como total conhecido. Linhas opcionais que
-não existem na estrutura não acrescentam valores ao cálculo.
+Os modos `mrp` e `vp6-budget` calculam o realizado com os vínculos entre os
+códigos do balancete e as classificações DRE do plano. O De/Para VP6 não cria
+esses vínculos. Se um mês com balancete não tiver nenhuma conta correspondente
+e todos os totais estiverem zerados, a API retorna `MrpDreNoMatchedAccounts`
+em `warnings` com os meses afetados e `destinationClassificationId` nulo.
+Uma conta vinculada com movimento líquido zero é uma correspondência válida.
+
+Os totais VP6 refletem o escopo do De/Para. Classificações sem vínculo ficam
+em branco e não participam das fórmulas. Uma seção sem vínculos fica em branco.
+Sem receita bruta mapeada, a receita líquida e os resultados dependentes ficam
+nulos. Se faltar um valor de **origem mapeada**, o destino e todos os totais
+que dependem dele ficam nulos no período. Confira a cobertura do De/Para antes
+de interpretar os resultados como a DRE completa.
 Acumulado soma os meses disponíveis; margens são recalculadas sobre os totais.
 Rolling usa realizado até o último mês disponível e orçamento posterior,
 reutilizando a seleção de períodos do MRP. Componentes ausentes permanecem nulos.
@@ -91,6 +101,12 @@ Exemplo de conflito:
 ```
 
 ## Avisos de destino
+
+Nos modos VP6, classificações mapeadas fora do catálogo fixo entram na seção
+correspondente pelo ID do totalizador do plano, com código `CLASSIFICATION_{id}`.
+Isso vale para receita bruta, deduções, despesas operacionais e outros resultados.
+O nome da conta não determina a seção. Sem um totalizador compatível, o vínculo
+continua gerando aviso.
 
 Destinos indisponíveis ou não representados na DRE V2 não bloqueiam a consulta.
 A resposta retorna a tabela normalmente e um array `warnings` com `code`,

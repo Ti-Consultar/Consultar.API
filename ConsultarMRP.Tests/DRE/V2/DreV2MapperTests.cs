@@ -79,6 +79,7 @@ public sealed class DreV2MapperTests
         var definition = DreRowCatalog.All.Single(row => row.Code == "COST_OF_SERVICES");
 
         Assert.Equal("Custos Operacionais", Row(response, "COST_OF_SERVICES").Name);
+        Assert.Equal("Outros Resultados não Operacionais", Row(response, "OTHER_NON_OPERATING_INCOME").Name);
         Assert.Equal("(-) Custos dos Serviços Prestados", definition.LegacySourceName);
         Assert.Equal("(=) Receita Líquida de Vendas", definition.LegacyParentTotalizerName);
         Assert.Equal(
